@@ -1,0 +1,15 @@
+services:
+  e-ink-bild:
+    image: e-ink-bild:latest
+    # Wird nur zum Bauen gebraucht. Mit geladenem Image reicht diese Datei allein.
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      platforms:
+        - linux/amd64
+    container_name: e-ink-bild
+    restart: unless-stopped
+    ports:
+      - "9001:9001"
+    environment:
+      TZ: Europe/Berlin
