@@ -7,7 +7,7 @@ Ein Java-Server zeichnet ein Bild, ein XIAO ePaper EE04 mit 7,5"-Display (800x48
 | `192.168.178.24` | Debugbetrieb am PC, Display am Strom | alle 10 s |
 | `192.168.178.43` | Docker, Display mit Akku an der Wand | alle 30 min, dazwischen Deep Sleep |
 
-Der Client fragt in jedem Zyklus zuerst .24, dann .43, jeweils höchstens einmal. Antwortet zwei Zyklen lang niemand, zeigt er eine Debugseite.
+Der Client fragt in jedem Zyklus zuerst .24, dann .43, jeweils höchstens einmal. Wer zuletzt geantwortet hat, bestimmt das Intervall. Nach einem Neustart sucht er alle 10 s, bis ein Server antwortet. Antwortet zwei Zyklen lang niemand, zeigt er eine Debugseite und zeichnet sie bei jedem weiteren Fehlversuch neu.
 
 ## Server
 
@@ -16,7 +16,14 @@ Der Client fragt in jedem Zyklus zuerst .24, dann .43, jeweils höchstens einmal
 - <http://localhost:9001>: Vorschau im Browser, lädt das Bild alle 10 s neu (im Netz auch über `192.168.178.24:9001` und `192.168.178.43:9001`)
 - <http://localhost:9001/image.bin>: Daten für das Display (48.000 Bytes, 1 Bit pro Pixel, MSB links, 1 = schwarz)
 
-Der Bildinhalt entsteht in `ImageRenderer`. Damit das Display den PC erreicht, muss Port 9001 in der Windows-Firewall offen sein.
+Das Bild setzt `ImageRenderer` zusammen:
+
+- **Wetter:** von [Open-Meteo](https://open-meteo.com/) (Daten unter CC BY 4.0, privat ohne API-Key), alle 15 Minuten neu. Der Ort steht in `application.properties`. Ohne Internet gilt die letzte Vorhersage noch 12 Stunden, nach 3 Stunden steht dann `Stand 09:30` statt des Datums im Bild.
+- **Ereignisse:** fest in `HardcodedEventProvider`, alle vier Wochen wiederkehrend. Eine andere Quelle muss nur `EventProvider` umsetzen.
+
+Die Tests legen Beispielbilder für verschiedene Wetterlagen in `target/samples` ab. Die Schrift IBM Plex Sans liegt samt Lizenz (OFL 1.1) in `src/main/resources/fonts`.
+
+Damit das Display den PC erreicht, muss Port 9001 in der Windows-Firewall offen sein.
 
 ## Docker
 
@@ -26,10 +33,10 @@ Bauen und starten am PC, im Ordner `docker`:
 docker compose up -d --build
 ```
 
-Für .43 das Image als Datei bauen:
+Für .43 das Image als Datei bauen, ebenfalls im Ordner `docker`:
 
 ```powershell
-.\docker\build.ps1 -Save
+.\build.ps1 -Save
 ```
 
 `docker/e-ink-bild.tar` und `docker/docker-compose.yml` auf .43 kopieren und dort ausführen:

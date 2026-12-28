@@ -6,6 +6,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import de.jensk.eink.events.HardcodedEventProvider;
+import de.jensk.eink.weather.WeatherService;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -15,8 +20,12 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class ImageControllerTest {
 
-    private final MockMvc mvc =
-            MockMvcBuilders.standaloneSetup(new ImageController(new ImageRenderer())).build();
+    private final Clock clock = Clock.fixed(Instant.parse("2026-12-28T13:00:00Z"), ZoneId.of("Europe/Berlin"));
+    private final WeatherService noWeather = new WeatherService(() -> {
+        throw new IllegalStateException("offline");
+    }, clock);
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new ImageController(
+            new ImageRenderer(noWeather, new HardcodedEventProvider(), clock))).build();
 
     @Test
     void servesImageAndAnswers304ForKnownEtag() throws Exception {

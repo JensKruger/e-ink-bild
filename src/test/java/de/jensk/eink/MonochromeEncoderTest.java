@@ -1,7 +1,6 @@
 package de.jensk.eink;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.awt.image.BufferedImage;
 import org.junit.jupiter.api.Test;
@@ -24,10 +23,5 @@ class MonochromeEncoderTest {
         image.setRGB(9, 1, BLACK);
 
         assertArrayEquals(new byte[] {(byte) 0x80, 0x01, 0x00, 0x40}, MonochromeEncoder.encode(image));
-    }
-
-    @Test
-    void rendersFullDisplaySize() {
-        assertEquals(48_000, MonochromeEncoder.encode(new ImageRenderer().render()).length);
     }
 }

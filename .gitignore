@@ -37,3 +37,7 @@ build/
 
 ### Mac OS ###
 .DS_Store
+
+### Projekt ###
+arduino/eink_client/secrets.h
+docker/e-ink-bild.tar

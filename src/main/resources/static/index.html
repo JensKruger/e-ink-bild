@@ -9,8 +9,15 @@
       margin: 0;
       min-height: 100vh;
       display: grid;
-      place-items: center;
+      place-content: center;
+      gap: 16px;
       background: #d8d8d4;
+      color: #333;
+      font: 14px system-ui, sans-serif;
+      text-align: center;
+    }
+    a {
+      color: inherit;
     }
     img {
       max-width: 100%;
@@ -21,6 +28,7 @@
 </head>
 <body>
   <img id="bild" src="/image.png" width="800" height="480" alt="Aktuelles Bild für das E-Ink-Display">
+  <footer>Wetterdaten: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0)</footer>
   <script>
     // Erst laden, dann tauschen: So bleibt das letzte Bild stehen, wenn der Server kurz weg ist.
     setInterval(() => {

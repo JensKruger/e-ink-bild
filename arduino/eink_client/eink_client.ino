@@ -2,9 +2,9 @@
 // Board: XIAO_ESP32S3_PLUS auf XIAO ePaper Display Board EE04, Bibliothek: Seeed_GFX2
 
 #include <HTTPClient.h>
-#include <Preferences.h>
 #include <Seeed_GFX.h>
 #include <WiFi.h>
+#include <driver/gpio.h>
 #include <time.h>
 
 #include "board/boards/XIAO_ePaper_Boards.h"
@@ -19,22 +19,23 @@ constexpr int IMAGE_WIDTH = 800;
 constexpr int IMAGE_HEIGHT = 480;
 constexpr size_t IMAGE_BYTES = IMAGE_WIDTH * IMAGE_HEIGHT / 8;
 constexpr int NO_SERVER = -1;
+const int PANEL_ENABLE_PIN = Config_XIAO_ePaper_EE04_Board::pins().enable;
 
 enum class FetchResult { NewImage, Unchanged, Failed };
 
 Seeed_GFX display;
-Preferences preferences;
 uint8_t imageBuffer[IMAGE_BYTES];
 String serverErrors[SERVER_COUNT];
 
-// Uebersteht Stromausfall (Flash).
-int lastServer = NO_SERVER;
-
-// Uebersteht Deep Sleep, aber keinen Reset. Nach einem Reset wird also immer neu gezeichnet.
+// Uebersteht Deep Sleep, aber keinen Neustart: Danach beginnt die Serversuche von vorn,
+// und das Bild wird neu gezeichnet.
+RTC_DATA_ATTR int lastServer = NO_SERVER;
 RTC_DATA_ATTR char shownEtag[80] = "";
 RTC_DATA_ATTR uint8_t failedCycles = 0;
-RTC_DATA_ATTR bool debugPageShown = false;
 RTC_DATA_ATTR time_t lastSuccess = 0;
+
+// millis() am Ende der letzten Abfrage, ab da zaehlt die Pause.
+uint32_t pauseStart = 0;
 
 // ---------- Zeit ----------
 
@@ -140,20 +141,28 @@ FetchResult fetchImage(int server, String& newEtag) {
 
 // ---------- Anzeige ----------
 
+// display.begin<>() legt jedes Mal einen neuen Treiber an, dessen 48-KB-Puffer die Bibliothek
+// nie freigibt. Deshalb nur einmal aufrufen und danach dasselbe Panel wieder einschalten.
 bool beginDisplay() {
-    if (display.begin<Board_XIAO_ePaper_EE04, Config_Seeed_ePaper_7inch5_BW_UC8179>()) {
-        display.fillScreen(TFT_WHITE);
-        return true;
+    const bool ok = display.hasPanel()
+        ? display.panel().begin()
+        : display.begin<Board_XIAO_ePaper_EE04, Config_Seeed_ePaper_7inch5_BW_UC8179>();
+    if (!ok) {
+        const GfxResult result = display.hasPanel() ? display.panel().lastResult() : display.lastResult();
+        Serial.printf("Display: %s\n", result.message);
+        return false;
     }
-    Serial.printf("Display: %s\n", display.lastResult().message);
-    return false;
+    display.fillScreen(TFT_WHITE);
+    return true;
 }
 
 // Zeichnet den Puffer und schaltet das Panel danach stromlos. Das Bild bleibt stehen.
+// Bewusst panel().end() statt display.end(): Letzteres wirkt nur beim ersten Mal.
 bool showAndPowerOff() {
-    const GfxResult result = display.refresh();
+    const GfxResult result = display.panel().refresh();
     if (!result) Serial.printf("Display: %s\n", result.message);
-    display.end();
+    display.panel().end();
+    Serial.printf("Freier Speicher: %u Bytes\n", (unsigned)ESP.getFreeHeap());
     return (bool)result;
 }
 
@@ -163,7 +172,25 @@ bool showImage() {
     return showAndPowerOff();
 }
 
+String formatNextAttempt() {
+    const uint32_t seconds = currentSchedule().intervalSeconds;
+    const time_t now = time(nullptr);
+    if (isTimeValid(now)) return formatTime(now + seconds);
+    return seconds < 120 ? "in " + String(seconds) + " Sekunden" : "in " + String(seconds / 60) + " Minuten";
+}
+
+// Trauriges Gesicht, Radius 80.
+void drawSadFace(int x, int y) {
+    for (int i = 0; i < 4; i++) display.drawCircle(x, y, 80 - i, TFT_BLACK);
+    display.fillCircle(x - 28, y - 15, 8, TFT_BLACK);
+    display.fillCircle(x + 28, y - 15, 8, TFT_BLACK);
+    // Mund: Bogen mit haengenden Mundwinkeln
+    for (int dx = -32; dx <= 32; dx++) display.fillCircle(x + dx, y + 30 + dx * dx / 60, 2, TFT_BLACK);
+}
+
 bool showDebugPage() {
+    // Vor dem Einschalten des Displays bestimmen, denn ab hier laeuft die Pause bereits.
+    const String nextAttempt = formatNextAttempt();
     if (!beginDisplay()) return false;
 
     display.setTextColor(TFT_BLACK);
@@ -189,10 +216,11 @@ bool showDebugPage() {
         line(String(SERVERS[i].host) + ":" + SERVER_PORT + "  " + serverErrors[i]);
     }
     y += 16;
-    line("Letzter Erfolg:  " + formatTime(lastSuccess));
-    line("Letzter Server:  " + String(lastServer == NO_SERVER ? "noch keiner" : SERVERS[lastServer].host));
-    line("Diese Seite:     " + formatTime(time(nullptr)));
-    line("Naechste Abfrage alle " + String(currentSchedule().intervalSeconds) + " s");
+    line("Letzter Erfolg:    " + formatTime(lastSuccess));
+    line("Letzter Server:    " + String(lastServer == NO_SERVER ? "noch keiner" : SERVERS[lastServer].host));
+    line("Naechster Versuch: " + nextAttempt);
+
+    drawSadFace(690, 330);
 
     return showAndPowerOff();
 }
@@ -200,37 +228,30 @@ bool showDebugPage() {
 // ---------- Ablauf ----------
 
 const ServerConfig& currentSchedule() {
-    if (lastServer != NO_SERVER) return SERVERS[lastServer];
-    return failedCycles < FAILED_CYCLES_UNTIL_DEBUG_PAGE ? NEVER_CONNECTED : NEVER_CONNECTED_GAVE_UP;
-}
-
-void rememberServer(int server) {
-    if (server == lastServer) return;  // Flash schonen
-    lastServer = server;
-    preferences.putInt("server", server);
+    return lastServer == NO_SERVER ? SEARCHING : SERVERS[lastServer];
 }
 
 void onSuccess(int server, FetchResult result, const String& newEtag) {
-    rememberServer(server);
+    lastServer = server;
     failedCycles = 0;
     lastSuccess = time(nullptr);
     if (result != FetchResult::NewImage) return;
 
     // Erst nach erfolgreichem Zeichnen merken, sonst wuerde ein Fehlversuch nie wiederholt.
     shownEtag[0] = '\0';
-    if (showImage()) {
-        debugPageShown = false;
-        if (newEtag.length() < sizeof(shownEtag)) strlcpy(shownEtag, newEtag.c_str(), sizeof(shownEtag));
+    if (showImage() && newEtag.length() < sizeof(shownEtag)) {
+        strlcpy(shownEtag, newEtag.c_str(), sizeof(shownEtag));
     }
 }
 
 void onFailure() {
     if (failedCycles < 255) failedCycles++;
-    if (failedCycles < FAILED_CYCLES_UNTIL_DEBUG_PAGE || debugPageShown) return;
+    if (failedCycles < FAILED_CYCLES_UNTIL_DEBUG_PAGE) return;
 
     // Ohne ETag liefert der naechste erreichbare Server das Bild sicher neu.
     shownEtag[0] = '\0';
-    debugPageShown = showDebugPage();
+    // Bei jedem weiteren Fehlversuch neu zeichnen, damit "Naechster Versuch" stimmt.
+    showDebugPage();
 }
 
 void runCycle() {
@@ -239,6 +260,7 @@ void runCycle() {
             String newEtag;
             const FetchResult result = fetchImage(server, newEtag);
             if (result != FetchResult::Failed) {
+                pauseStart = millis();
                 onSuccess(server, result, newEtag);
                 return;
             }
@@ -246,32 +268,51 @@ void runCycle() {
     } else {
         for (String& error : serverErrors) error = "nicht versucht (kein WLAN)";
     }
+    pauseStart = millis();
     onFailure();
 }
 
+// Haelt die Versorgung des Panels im Deep Sleep sicher aus. Ohne Hold waere der Pin dort undefiniert.
+void holdPanelPowerOff() {
+    pinMode(PANEL_ENABLE_PIN, OUTPUT);
+    digitalWrite(PANEL_ENABLE_PIN, LOW);
+    gpio_hold_en((gpio_num_t)PANEL_ENABLE_PIN);
+    gpio_deep_sleep_hold_en();
+}
+
+// Gibt den Pin nach dem Aufwachen wieder frei, sonst liesse sich das Panel nicht mehr einschalten.
+void releasePanelPower() {
+    pinMode(PANEL_ENABLE_PIN, OUTPUT);
+    digitalWrite(PANEL_ENABLE_PIN, LOW);
+    gpio_deep_sleep_hold_dis();
+    gpio_hold_dis((gpio_num_t)PANEL_ENABLE_PIN);
+}
+
+// Die Pause zaehlt ab dem Ende der Abfrage, die Zeit fuers Zeichnen ist also schon enthalten.
 void waitForNextCycle() {
     const ServerConfig& schedule = currentSchedule();
-    Serial.printf("Pause: %u s%s\n", (unsigned)schedule.intervalSeconds,
+    const uint32_t intervalMs = schedule.intervalSeconds * 1000UL;
+    const uint32_t elapsedMs = millis() - pauseStart;
+    const uint32_t remainingMs = elapsedMs < intervalMs ? intervalMs - elapsedMs : 0;
+    Serial.printf("Pause: noch %u s%s\n", (unsigned)(remainingMs / 1000),
                   schedule.deepSleep ? " (Deep Sleep)" : "");
     if (!schedule.deepSleep) {
-        delay(schedule.intervalSeconds * 1000UL);
+        delay(remainingMs);
         return;
     }
     Serial.flush();
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
-    esp_sleep_enable_timer_wakeup(schedule.intervalSeconds * 1000000ULL);
+    holdPanelPowerOff();
+    esp_sleep_enable_timer_wakeup(remainingMs * 1000ULL);
     esp_deep_sleep_start();  // Kehrt nicht zurueck, danach laeuft setup() neu.
 }
 
 void setup() {
+    releasePanelPower();
     Serial.begin(115200);
     setenv("TZ", TIMEZONE, 1);
     tzset();
-
-    preferences.begin("eink");
-    lastServer = preferences.getInt("server", NO_SERVER);
-    if (lastServer < 0 || lastServer >= SERVER_COUNT) lastServer = NO_SERVER;
 
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);

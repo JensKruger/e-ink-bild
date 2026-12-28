@@ -1,63 +1,58 @@
 package de.jensk.eink;
 
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Font;
-import java.awt.FontMetrics;
-import java.awt.Graphics2D;
+import de.jensk.eink.events.Event;
+import de.jensk.eink.events.EventProvider;
+import de.jensk.eink.render.Canvas;
+import de.jensk.eink.render.EventList;
+import de.jensk.eink.render.ForecastStrip;
+import de.jensk.eink.render.WeatherPanel;
+import de.jensk.eink.weather.Weather;
+import de.jensk.eink.weather.WeatherService;
 import java.awt.image.BufferedImage;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 
-/** Zeichnet das Bild für das Display. Aktuell ein festes Testbild, später Wetter und Ähnliches. */
+/**
+ * Zeichnet das Bild für das Display: oben das Wetter, unten die nächsten Ereignisse.
+ * Es enthält bewusst keine Uhrzeit, sonst würde das Display bei jeder Abfrage neu zeichnen.
+ */
 @Component
 public class ImageRenderer {
 
     public static final int WIDTH = 800;
     public static final int HEIGHT = 480;
 
-    private static final int CORNER = 40;
-    private static final int CHECKER = 20;
+    private final WeatherService weather;
+    private final EventProvider events;
+    private final Clock clock;
+
+    public ImageRenderer(WeatherService weather, EventProvider events, Clock clock) {
+        this.weather = weather;
+        this.events = events;
+        this.clock = clock;
+    }
 
     public BufferedImage render() {
+        ZonedDateTime now = ZonedDateTime.now(clock);
+        return render(now, weather.latest(), events.upcoming(now.toLocalDate(), EventList.MAX_EVENTS));
+    }
+
+    static BufferedImage render(ZonedDateTime now, Optional<Weather> weather, List<Event> events) {
         BufferedImage image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_BYTE_BINARY);
-        Graphics2D g = image.createGraphics();
-        try {
-            g.setColor(Color.WHITE);
-            g.fillRect(0, 0, WIDTH, HEIGHT);
-            g.setColor(Color.BLACK);
-
-            // Der Rahmen liegt auf den äußersten Pixeln: Fehlt eine Kante, ist das Bild verschoben.
-            g.drawRect(0, 0, WIDTH - 1, HEIGHT - 1);
-
-            // Nur oben links ist die Ecke gefüllt: So fällt ein gedrehtes oder gespiegeltes Bild auf.
-            g.fillRect(10, 10, CORNER, CORNER);
-            g.setStroke(new BasicStroke(3));
-            g.drawRect(WIDTH - 11 - CORNER, 10, CORNER, CORNER);
-            g.drawRect(10, HEIGHT - 11 - CORNER, CORNER, CORNER);
-            g.drawRect(WIDTH - 11 - CORNER, HEIGHT - 11 - CORNER, CORNER, CORNER);
-
-            drawCentered(g, "Beispielbild", 72, 210);
-            drawCentered(g, WIDTH + " x " + HEIGHT, 36, 270);
-            drawCheckerboard(g, 200, 320, 20, 4);
-        } finally {
-            g.dispose();
+        LocalDate today = now.toLocalDate();
+        try (Canvas canvas = new Canvas(image)) {
+            if (weather.isPresent()) {
+                WeatherPanel.draw(canvas, weather.get(), now);
+                ForecastStrip.draw(canvas, weather.get(), today);
+            } else {
+                WeatherPanel.drawUnavailable(canvas, now);
+            }
+            EventList.draw(canvas, events, today);
         }
         return image;
-    }
-
-    private static void drawCentered(Graphics2D g, String text, int size, int baseline) {
-        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, size));
-        FontMetrics metrics = g.getFontMetrics();
-        g.drawString(text, (WIDTH - metrics.stringWidth(text)) / 2, baseline);
-    }
-
-    private static void drawCheckerboard(Graphics2D g, int x, int y, int columns, int rows) {
-        for (int row = 0; row < rows; row++) {
-            for (int column = 0; column < columns; column++) {
-                if ((row + column) % 2 == 0) {
-                    g.fillRect(x + column * CHECKER, y + row * CHECKER, CHECKER, CHECKER);
-                }
-            }
-        }
     }
 }
