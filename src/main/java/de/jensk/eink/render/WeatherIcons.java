@@ -1,6 +1,7 @@
 package de.jensk.eink.render;
 
 import de.jensk.eink.weather.WeatherCondition;
+import de.jensk.eink.weather.WeatherCondition.Symbol;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
@@ -12,89 +13,105 @@ import java.awt.geom.Rectangle2D;
 /** Wettersymbole als Vektorformen, konstruiert in einem Feld von 112 x 112 Einheiten. */
 final class WeatherIcons {
 
-    static final int LARGE_SIZE = 100;
-    static final int MINI_SIZE = 28;
+    static final int LARGE = 88;
+    static final int MEDIUM = 40;
+    static final int MINI = 28;
 
     private static final double FIELD = 112;
-    /** Ergibt groß rund 7 px und klein genau 2 px. */
+    /** Ergibt je nach Größe rund 6, 3 oder 2 px. */
     private static final double STROKE = 8;
+    private static final double DROP_DISTANCE = 20;
+    private static final double[] RAIN_LIMITS = {0.1, 0.5, 2.5, 5};
+    private static final double[] SNOW_LIMITS = {0.1, 0.5, 1, 2};
 
     private WeatherIcons() {
     }
 
-    static void large(Canvas canvas, WeatherCondition condition, boolean daylight, int x, int y) {
-        canvas.transformed(x, y, LARGE_SIZE / FIELD, () -> draw(canvas, condition, daylight, false));
+    /**
+     * Stufe 0 bis 4 nach Niederschlag in mm Wasser pro Stunde, entspricht der Zahl der Tropfen oder Flocken.
+     * Stufe 3 beginnt dort, wo der Deutsche Wetterdienst von mäßigem Regen (2,5 mm) oder Schneefall (1 mm)
+     * spricht. "Stark" (10 und 5 mm) ist dort so selten, dass Stufe 4 bewusst früher beginnt.
+     */
+    static int level(WeatherCondition condition, double millimeters) {
+        double[] limits = condition.symbol() == Symbol.SNOW ? SNOW_LIMITS : RAIN_LIMITS;
+        int level = 0;
+        while (level < limits.length && millimeters >= limits[level]) {
+            level++;
+        }
+        return level;
     }
 
-    /** Vereinfachte Fassung für die Vorschau, immer bei Tag. */
-    static void mini(Canvas canvas, WeatherCondition condition, int x, int y) {
-        canvas.transformed(x, y, MINI_SIZE / FIELD, () -> draw(canvas, condition, true, true));
+    static void draw(Canvas canvas, WeatherCondition condition, boolean daylight, int level,
+                     double x, double y, int size) {
+        canvas.transformed(x, y, size / FIELD,
+                () -> draw(canvas, condition.symbol(), daylight, level, size == LARGE));
     }
 
-    private static void draw(Canvas canvas, WeatherCondition condition, boolean daylight, boolean mini) {
-        switch (condition.symbol()) {
+    private static void draw(Canvas canvas, Symbol symbol, boolean daylight, int level, boolean detailed) {
+        switch (symbol) {
+            case RAIN -> rain(canvas, Math.max(1, level));  // Auch Niesel unter 0,1 mm bleibt als Regen erkennbar.
+            case SNOW -> snow(canvas, Math.max(1, level));
+            case THUNDERSTORM -> {
+                rain(canvas, level);
+                canvas.fill(polygon(68, 14, 44, 43, 58, 43, 51, 64, 77, 34, 63, 34));
+            }
+            default -> {
+                if (level > 0) {  // Menge und Wetterlage passen nicht immer zusammen, dann zählt die Menge.
+                    rain(canvas, level);
+                } else {
+                    dry(canvas, symbol, daylight, detailed);
+                }
+            }
+        }
+    }
+
+    private static void dry(Canvas canvas, Symbol symbol, boolean daylight, boolean detailed) {
+        switch (symbol) {
             case CLEAR -> {
                 if (daylight) {
-                    sun(canvas, 56, 56, 22, 36, 52);
+                    sun(canvas);
                 } else {
                     canvas.stroke(moon(), STROKE);
                 }
             }
-            case PARTLY_CLOUDY -> partlyCloudy(canvas, daylight, mini);
-            case CLOUD -> canvas.stroke(cloud(0, 0), STROKE);
-            case FOG -> fog(canvas, mini);
-            case RAIN -> {
-                canvas.stroke(cloud(0, -16), STROKE);
-                for (int x : mini ? new int[] {46, 76} : new int[] {38, 60, 82}) {
-                    canvas.stroke(new Line2D.Double(x, 90, x - 6, 106), STROKE);
-                }
-            }
-            case SNOW -> {
-                canvas.stroke(cloud(0, -16), STROKE);
-                double radius = mini ? 8 : 6;
-                canvas.fill(circle(34, 92, radius));
-                canvas.fill(circle(58, 102, radius));
-                canvas.fill(circle(82, 92, radius));
-            }
-            case THUNDERSTORM -> {
-                Shape bolt = polygon(62, 80, 44, 98, 56, 98, 50, 112, 70, 93, 58, 93, 68, 80);
-                canvas.stroke(cloud(0, -16), STROKE);
-                canvas.erase(bolt, 5);
-                canvas.fill(bolt);
-            }
+            case FOG -> fog(canvas, detailed);
+            default -> canvas.stroke(cloud(0, 0), STROKE);
         }
     }
 
-    private static void sun(Canvas canvas, double x, double y, double radius, double rayFrom, double rayTo) {
-        canvas.stroke(circle(x, y, radius), STROKE);
+    private static void rain(Canvas canvas, int drops) {
+        canvas.stroke(cloud(0, -16), STROKE);
+        for (int i = 0; i < drops; i++) {
+            double x = markX(i, drops);
+            canvas.stroke(new Line2D.Double(x + 3, 89, x - 3, 106), STROKE);
+        }
+    }
+
+    private static void snow(Canvas canvas, int flakes) {
+        canvas.stroke(cloud(0, -16), STROKE);
+        for (int i = 0; i < flakes; i++) {
+            canvas.fill(circle(markX(i, flakes), i % 2 == 0 ? 90 : 103, 8.5));
+        }
+    }
+
+    private static double markX(int index, int count) {
+        return 60 + (index - (count - 1) / 2.0) * DROP_DISTANCE;
+    }
+
+    private static void sun(Canvas canvas) {
+        canvas.stroke(circle(56, 56, 22), STROKE);
         for (int i = 0; i < 8; i++) {
             double cos = Math.cos(i * Math.PI / 4);
             double sin = Math.sin(i * Math.PI / 4);
             canvas.stroke(new Line2D.Double(
-                    x + cos * rayFrom, y + sin * rayFrom, x + cos * rayTo, y + sin * rayTo), STROKE);
+                    56 + cos * 36, 56 + sin * 36, 56 + cos * 52, 56 + sin * 52), STROKE);
         }
     }
 
-    private static void partlyCloudy(Canvas canvas, boolean daylight, boolean mini) {
-        if (!daylight) {
-            AffineTransform small = AffineTransform.getTranslateInstance(80, 32);
-            small.scale(-0.6, 0.6);  // Gespiegelt, damit die Wolke nicht den Bauch der Sichel verdeckt.
-            small.translate(-54, -58);
-            canvas.stroke(small.createTransformedShape(moon()), STROKE);
-        } else if (mini) {
-            canvas.stroke(circle(80, 32, 20), STROKE);
-        } else {
-            sun(canvas, 80, 32, 14, 26, 28);
-        }
-        Shape cloud = cloud(-8, 16);
-        canvas.erase(cloud, 12);
-        canvas.stroke(cloud, STROKE);
-    }
-
-    private static void fog(Canvas canvas, boolean mini) {
-        double[][] lines = mini
-                ? new double[][] {{12, 100, 32}, {28, 84, 56}, {12, 100, 80}}
-                : new double[][] {{12, 100, 26}, {28, 84, 46}, {12, 100, 66}, {28, 84, 86}};
+    private static void fog(Canvas canvas, boolean detailed) {
+        double[][] lines = detailed
+                ? new double[][] {{12, 100, 26}, {28, 84, 46}, {12, 100, 66}, {28, 84, 86}}
+                : new double[][] {{12, 100, 32}, {28, 84, 56}, {12, 100, 80}};
         for (double[] line : lines) {
             canvas.stroke(new Line2D.Double(line[0], line[2], line[1], line[2]), STROKE);
         }

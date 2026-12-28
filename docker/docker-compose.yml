@@ -13,3 +13,8 @@ services:
       - "9001:9001"
     environment:
       TZ: Europe/Berlin
+      # Demomodus: eine der beiden Zeilen einkommentieren und "docker compose up -d" ausführen.
+      # Feste Beispieldaten mit allen Symbolen:
+#      SPRING_PROFILES_ACTIVE: demo
+#       Wetter-API nicht erreichbar:
+#      SPRING_PROFILES_ACTIVE: demo-api-fehler

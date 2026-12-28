@@ -5,10 +5,12 @@ import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /** Fester Putzplan: Jede Serie wiederholt sich alle vier Wochen. */
 @Component
+@Profile("!demo")
 public class HardcodedEventProvider implements EventProvider {
 
     private static final int PERIOD_DAYS = 28;

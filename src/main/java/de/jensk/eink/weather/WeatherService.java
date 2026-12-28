@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 public class WeatherService {
 
     static final Duration REFRESH_AFTER = Duration.ofMinutes(15);
-    static final Duration UNUSABLE_AFTER = Duration.ofHours(12);
 
     private static final Logger log = LoggerFactory.getLogger(WeatherService.class);
 
@@ -39,13 +38,14 @@ public class WeatherService {
         try {
             latest = provider.fetch();
         } catch (RuntimeException e) {
+            latest = null;  // Lieber den Fehler zeigen als veraltetes Wetter.
             log.warn("Wetterabruf fehlgeschlagen: {}", e.toString());
         }
     }
 
-    /** Leer, wenn noch nie etwas geladen wurde oder die Daten zu alt sind. */
+    /** Leer, wenn der letzte Abruf fehlgeschlagen ist. */
     public Optional<Weather> latest() {
-        return Optional.ofNullable(latest).filter(weather -> age(weather).compareTo(UNUSABLE_AFTER) <= 0);
+        return Optional.ofNullable(latest);
     }
 
     private Duration age(Weather weather) {

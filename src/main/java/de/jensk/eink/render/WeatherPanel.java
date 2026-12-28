@@ -1,35 +1,34 @@
 package de.jensk.eink.render;
 
 import de.jensk.eink.weather.Weather;
-import de.jensk.eink.weather.WeatherCondition;
-import java.awt.geom.Ellipse2D;
-import java.awt.geom.Line2D;
-import java.awt.geom.Path2D;
-import java.time.Duration;
+import java.awt.geom.RoundRectangle2D;
 import java.time.Instant;
 import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
-import java.util.Arrays;
 import java.util.List;
 
-/** Obere Bildhälfte: das Wetter jetzt und der Verlauf der nächsten zwölf Stunden. */
+/** Obere Bildhälfte: das Wetter jetzt und die nächsten zwölf Stunden. */
 public final class WeatherPanel {
 
-    private static final Duration STALE_AFTER = Duration.ofHours(3);
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
+    static final int ICON_GAP = 26;
+    static final int TEXT_GAP = 22;
 
-    private static final int HERO_BASELINE = 132;
+    private static final int HERO_BASELINE = 116;
+    private static final int ICON_TOP = 28;
+    private static final int FIRST_LINE = 66;
+    private static final int SECOND_LINE = 106;
+
     private static final int HOURS = 12;
-    private static final int LABEL_STEP = 3;
-    private static final int HOUR_WIDTH = (Canvas.RIGHT - Canvas.LEFT) / HOURS;
-    private static final int CURVE_TOP = 178;
-    private static final int CURVE_BOTTOM = 208;
+    private static final double FIRST_HOUR_X = 62;
+    private static final double HOUR_WIDTH = (Canvas.RIGHT + Canvas.LEFT - 2 * FIRST_HOUR_X) / (HOURS - 1);
+    private static final int BAR_BOTTOM = 246;
+    private static final int BAR_WIDTH = 14;
+    private static final int BAR_MIN = 20;
+    private static final int BAR_MAX = 66;
     private static final double MIN_SPAN = 6;
-    private static final int LABEL_GAP = 12;
-    private static final int RAIN_TOP = 217;
-    private static final int RAIN_BOTTOM = 231;
-    private static final int TIME_BASELINE = 257;
+    private static final int LABEL_GAP = 9;
+    private static final int HOUR_ICON_TOP = 256;
+    private static final int TIME_BASELINE = 322;
 
     private WeatherPanel() {
     }
@@ -40,108 +39,71 @@ public final class WeatherPanel {
                 .filter(hour -> !hour.time().isBefore(currentHour))
                 .limit(HOURS + 1)
                 .toList();
-        boolean stale = Duration.between(weather.fetchedAt(), now.toInstant()).compareTo(STALE_AFTER) > 0;
-        Weather.Current current = stale && !hours.isEmpty() ? fromForecast(hours.getFirst()) : weather.current();
+        Weather.Current current = weather.current();
 
-        canvas.hero(Texts.degrees(current.temperature()), Canvas.LEFT, HERO_BASELINE);
-        canvas.text(stale ? "Stand " + TIME.format(weather.fetchedAt().atZone(now.getZone()))
-                : Texts.date(now.toLocalDate()), Canvas.LARGE, Canvas.CENTER, 53);
-        canvas.text(current.condition().word(current.daylight()), Canvas.LARGE, Canvas.CENTER, 92);
+        String temperature = Texts.degrees(current.temperature());
+        canvas.hero(temperature, Canvas.LEFT, HERO_BASELINE);
+        int iconX = Canvas.LEFT + (int) Math.round(canvas.heroWidth(temperature)) + ICON_GAP;
+        // Tropfen nur, wenn es gerade regnet. Sonst widerspräche das Symbol dem Wort daneben.
+        int level = current.condition().wet() && hours.size() > 1
+                ? WeatherIcons.level(current.condition(), hours.get(1).precipitation()) : 0;
+        WeatherIcons.draw(canvas, current.condition(), current.daylight(), level, iconX, ICON_TOP, WeatherIcons.LARGE);
+
+        int textX = iconX + WeatherIcons.LARGE + TEXT_GAP;
+        canvas.text(current.condition().word(current.daylight()), Canvas.LARGE, textX, FIRST_LINE);
         weather.day(now.toLocalDate()).ifPresent(today ->
-                canvas.text(Texts.highLow(today.max(), today.min()), Canvas.LARGE, Canvas.CENTER, HERO_BASELINE));
-        WeatherIcons.large(canvas, current.condition(), current.daylight(),
-                Canvas.RIGHT - WeatherIcons.LARGE_SIZE, HERO_BASELINE - WeatherIcons.LARGE_SIZE);
+                canvas.text(Texts.highLow(today.max(), today.min()), Canvas.LARGE, textX, SECOND_LINE));
+        drawDate(canvas, now);
 
         if (hours.size() == HOURS + 1) {
-            drawCourse(canvas, hours, now);
+            drawHours(canvas, hours, now);
         }
     }
 
     public static void drawUnavailable(Canvas canvas, ZonedDateTime now) {
-        canvas.hero(Texts.date(now.toLocalDate()), Canvas.LEFT, HERO_BASELINE);
-        canvas.text("Keine Wetterdaten", Canvas.LABEL, Canvas.LEFT, TIME_BASELINE);
+        drawDate(canvas, now);
+        canvas.text("Fehler beim Abruf der Wetterdaten", Canvas.LARGE, Canvas.LEFT, BAR_BOTTOM);
     }
 
-    private static Weather.Current fromForecast(Weather.Hour hour) {
-        return new Weather.Current(hour.temperature(), hour.condition(), hour.daylight());
+    /** Steht immer an derselben Stelle, auch wenn das Wetter fehlt. */
+    private static void drawDate(Canvas canvas, ZonedDateTime now) {
+        String date = Texts.date(now.toLocalDate());
+        canvas.text(date, Canvas.LARGE, Canvas.RIGHT - canvas.width(date, Canvas.LARGE), FIRST_LINE);
     }
 
-    private static void drawCourse(Canvas canvas, List<Weather.Hour> hours, ZonedDateTime now) {
-        MonotoneCurve curve = new MonotoneCurve(heights(hours));
-
-        Path2D path = new Path2D.Double();
-        path.moveTo(Canvas.LEFT, curve.at(0));
-        for (int x = Canvas.LEFT + 2; x <= Canvas.RIGHT; x += 2) {
-            path.lineTo(x, curve.at(position(x)));
-        }
-        canvas.stroke(path, 4);
-        canvas.fill(new Ellipse2D.Double(Canvas.LEFT - 6, curve.at(0) - 6, 12, 12));
-
-        for (int i = 0; i <= HOURS; i++) {
+    private static void drawHours(Canvas canvas, List<Weather.Hour> hours, ZonedDateTime now) {
+        double min = hours.stream().limit(HOURS).mapToDouble(Weather.Hour::temperature).min().orElseThrow();
+        double max = hours.stream().limit(HOURS).mapToDouble(Weather.Hour::temperature).max().orElseThrow();
+        for (int i = 0; i < HOURS; i++) {
             Weather.Hour hour = hours.get(i);
-            if (i > 0) {
-                drawPrecipitation(canvas, hour, i);
-            }
-            if (i % LABEL_STEP == 0) {
-                String time = String.valueOf(hour.time().atZone(now.getZone()).getHour());
-                String label = i == 0 ? time + " Uhr" : time;
-                canvas.text(label, Canvas.LABEL, labelX(canvas, label, i), TIME_BASELINE);
-                if (i > 0) {  // Der Startwert steht schon groß darüber.
-                    drawTemperature(canvas, curve, Texts.degrees(hour.temperature()), i);
-                }
-            }
+            double x = FIRST_HOUR_X + i * HOUR_WIDTH;
+
+            double height = barHeight(hour.temperature(), min, max);
+            canvas.fill(new RoundRectangle2D.Double(
+                    x - BAR_WIDTH / 2.0, BAR_BOTTOM - height, BAR_WIDTH, height, 10, 10));
+            // Das Gradzeichen ragt rechts heraus, damit die Ziffern über dem Balken stehen.
+            centered(canvas, Texts.degrees(hour.temperature()), x + canvas.width("°", Canvas.SMALL) / 2.0,
+                    (int) Math.round(BAR_BOTTOM - height) - LABEL_GAP);
+
+            // Menge und Wetterlage beschreiben die Stunde vor ihrem Zeitpunkt. Für die Spalte
+            // "14 Uhr" (14 bis 15 Uhr) zählt deshalb der Eintrag von 15 Uhr.
+            Weather.Hour following = hours.get(i + 1);
+            WeatherIcons.draw(canvas, following.condition(), hour.daylight(),
+                    WeatherIcons.level(following.condition(), following.precipitation()),
+                    x - WeatherIcons.MEDIUM / 2.0, HOUR_ICON_TOP, WeatherIcons.MEDIUM);
+
+            centered(canvas, String.valueOf(hour.time().atZone(now.getZone()).getHour()), x, TIME_BASELINE);
         }
     }
 
-    /** Höhe der Kurve je Stunde. Kleine Schwankungen bleiben flach, damit ein milder Tag ruhig aussieht. */
-    private static double[] heights(List<Weather.Hour> hours) {
-        double[] temperatures = hours.stream().mapToDouble(Weather.Hour::temperature).toArray();
-        double min = Arrays.stream(temperatures).min().orElseThrow();
-        double max = Arrays.stream(temperatures).max().orElseThrow();
+    /** Kleine Schwankungen bleiben flach, damit ein milder Tag ruhig aussieht. */
+    static double barHeight(double temperature, double min, double max) {
         double span = Math.max(MIN_SPAN, max - min);
         double middle = (min + max) / 2;
-        return Arrays.stream(temperatures)
-                .map(t -> (CURVE_TOP + CURVE_BOTTOM) / 2.0 - (t - middle) / span * (CURVE_BOTTOM - CURVE_TOP))
-                .toArray();
+        return BAR_MIN + (BAR_MAX - BAR_MIN) * (0.5 + (temperature - middle) / span);
     }
 
-    private static double position(double x) {
-        return (x - Canvas.LEFT) / HOUR_WIDTH;
-    }
-
-    /** Erstes Label linksbündig, letztes rechtsbündig, die übrigen zentriert. */
-    private static int labelX(Canvas canvas, String label, int hour) {
-        int width = canvas.width(label, Canvas.LABEL);
-        if (hour == 0) {
-            return Canvas.LEFT;
-        }
-        return hour == HOURS ? Canvas.RIGHT - width : Canvas.LEFT + hour * HOUR_WIDTH - width / 2;
-    }
-
-    /** Setzt den Wert über den höchsten Punkt der Kurve unter ihm, damit sie ihn nie schneidet. */
-    private static void drawTemperature(Canvas canvas, MonotoneCurve curve, String label, int hour) {
-        int x = labelX(canvas, label, hour);
-        double top = CURVE_BOTTOM;
-        for (int px = x; px <= Math.min(Canvas.RIGHT, x + canvas.width(label, Canvas.LABEL)); px++) {
-            top = Math.min(top, curve.at(position(px)));
-        }
-        canvas.text(label, Canvas.LABEL, x, (int) Math.round(top) - LABEL_GAP);
-    }
-
-    /** Ein bis drei schräge Striche je nach Menge, bei Schnee Punkte. */
-    private static void drawPrecipitation(Canvas canvas, Weather.Hour hour, int index) {
-        double amount = hour.precipitation();
-        int marks = amount < 0.1 ? 0 : amount < 0.5 ? 1 : amount < 2.5 ? 2 : 3;
-        boolean snow = hour.condition() == WeatherCondition.SNOW;
-        // Die Menge gilt für die Stunde davor, also zwischen den beiden Zeitpunkten zeichnen.
-        double middle = Canvas.LEFT + (index - 0.5) * HOUR_WIDTH;
-        for (int i = 0; i < marks; i++) {
-            double x = middle + (i - (marks - 1) / 2.0) * 14;
-            if (snow) {
-                canvas.fill(new Ellipse2D.Double(x - 3, (RAIN_TOP + RAIN_BOTTOM) / 2.0 - 3, 6, 6));
-            } else {
-                canvas.stroke(new Line2D.Double(x + 3, RAIN_TOP, x - 3, RAIN_BOTTOM), 3);
-            }
-        }
+    private static void centered(Canvas canvas, String text, double x, int baseline) {
+        canvas.text(text, Canvas.SMALL, (int) Math.round(x - canvas.width(text, Canvas.SMALL) / 2.0), baseline);
     }
 }

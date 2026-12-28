@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -86,14 +85,15 @@ class WeatherTest {
     }
 
     @Test
-    void keepsLastWeatherWhileOfflineUntilItIsTooOld() {
+    void dropsWeatherOnFailureAndRecoversWithTheNextAttempt() {
         service.refresh();
         online = false;
-        now = START.plus(Duration.ofHours(12));
+        now = START.plus(WeatherService.REFRESH_AFTER);
         service.refresh();
-        assertEquals(START, service.latest().orElseThrow().fetchedAt());
-        now = now.plusSeconds(1);
         assertFalse(service.latest().isPresent());
+        online = true;
+        service.refresh();
+        assertEquals(now, service.latest().orElseThrow().fetchedAt());
     }
 
     @Test

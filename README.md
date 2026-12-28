@@ -7,7 +7,7 @@ Ein Java-Server zeichnet ein Bild, ein XIAO ePaper EE04 mit 7,5"-Display (800x48
 | `192.168.178.24` | Debugbetrieb am PC, Display am Strom | alle 10 s |
 | `192.168.178.43` | Docker, Display mit Akku an der Wand | alle 30 min, dazwischen Deep Sleep |
 
-Der Client fragt in jedem Zyklus zuerst .24, dann .43, jeweils höchstens einmal. Wer zuletzt geantwortet hat, bestimmt das Intervall. Nach einem Neustart sucht er alle 10 s, bis ein Server antwortet. Antwortet zwei Zyklen lang niemand, zeigt er eine Debugseite und zeichnet sie bei jedem weiteren Fehlversuch neu.
+Der Client fragt in jedem Zyklus zuerst .24, dann .43, jeweils höchstens einmal. Wer zuletzt geantwortet hat, bestimmt das Intervall. Nach einem Neustart sucht er alle 10 s, bis ein Server antwortet. Antwortet zwei Zyklen lang niemand, zeigt er eine Debugseite. Sie wird pro Ausfall nur einmal gezeichnet.
 
 ## Server
 
@@ -18,7 +18,8 @@ Der Client fragt in jedem Zyklus zuerst .24, dann .43, jeweils höchstens einmal
 
 Das Bild setzt `ImageRenderer` zusammen:
 
-- **Wetter:** von [Open-Meteo](https://open-meteo.com/) (Daten unter CC BY 4.0, privat ohne API-Key), alle 15 Minuten neu. Der Ort steht in `application.properties`. Ohne Internet gilt die letzte Vorhersage noch 12 Stunden, nach 3 Stunden steht dann `Stand 09:30` statt des Datums im Bild.
+- **Wetter:** von [Open-Meteo](https://open-meteo.com/) (Daten unter CC BY 4.0, privat ohne API-Key), alle 15 Minuten neu. Der Ort steht in `application.properties`. Schlägt ein Abruf fehl, zeigt das Bild statt des Wetters `Fehler beim Abruf der Wetterdaten`, und der Server versucht es jede Minute neu.
+- **Tropfen und Flocken:** 1 bis 4 je Stunde, bei Regen ab 0,1 / 0,5 / 2,5 / 5 mm, bei Schnee ab 0,1 / 0,5 / 1 / 2 mm (als Wasser gemessen, 1 mm sind grob 1 cm Neuschnee). Festgelegt in `WeatherIcons`. In der Vorschau der nächsten Tage sind es immer 2.
 - **Ereignisse:** fest in `HardcodedEventProvider`, alle vier Wochen wiederkehrend. Eine andere Quelle muss nur `EventProvider` umsetzen.
 
 Die Tests legen Beispielbilder für verschiedene Wetterlagen in `target/samples` ab. Die Schrift IBM Plex Sans liegt samt Lizenz (OFL 1.1) in `src/main/resources/fonts`.
@@ -45,6 +46,20 @@ Für .43 das Image als Datei bauen, ebenfalls im Ordner `docker`:
 docker load -i e-ink-bild.tar
 docker compose up -d
 ```
+
+## Demomodus
+
+Zwei Spring-Profile zeigen feste Beispieldaten. Das Datum im Bild ist ebenfalls fest, und es wird kein echtes Wetter abgerufen.
+
+| Profil | Bild |
+|---|---|
+| `demo` | ein wilder Apriltag mit allen Arten von Wettersymbolen und Beispielereignissen |
+| `demo-api-fehler` | dieselben Ereignisse, aber die Wetter-API ist nicht erreichbar |
+
+Eingeschaltet werden sie über die Umgebungsvariable `SPRING_PROFILES_ACTIVE`:
+
+- **IDE:** in der Startkonfiguration setzen
+- **Docker:** in `docker-compose.yml` die passende Zeile einkommentieren und `docker compose up -d` ausführen. Zum Ausschalten wieder auskommentieren und den Befehl erneut ausführen.
 
 ## Client flashen
 

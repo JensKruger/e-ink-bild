@@ -5,17 +5,17 @@ public enum WeatherCondition {
 
     CLEAR(Symbol.CLEAR, "Sonnig", "Klar"),
     MOSTLY_CLEAR(Symbol.CLEAR, "Heiter", "Klar"),
-    PARTLY_CLOUDY(Symbol.PARTLY_CLOUDY, "Wolkig"),
+    PARTLY_CLOUDY(Symbol.CLOUD, "Wolkig"),
     OVERCAST(Symbol.CLOUD, "Bedeckt"),
     FOG(Symbol.FOG, "Nebel"),
-    DRIZZLE(Symbol.RAIN, "Niesel"),
+    DRIZZLE(Symbol.RAIN, "Nieselregen"),
     FREEZING_RAIN(Symbol.RAIN, "Eisregen"),
     RAIN(Symbol.RAIN, "Regen"),
     SHOWERS(Symbol.RAIN, "Schauer"),
     SNOW(Symbol.SNOW, "Schnee"),
     THUNDERSTORM(Symbol.THUNDERSTORM, "Gewitter");
 
-    public enum Symbol { CLEAR, PARTLY_CLOUDY, CLOUD, FOG, RAIN, SNOW, THUNDERSTORM }
+    public enum Symbol { CLEAR, CLOUD, FOG, RAIN, SNOW, THUNDERSTORM }
 
     private final Symbol symbol;
     private final String dayWord;
@@ -33,6 +33,10 @@ public enum WeatherCondition {
 
     public Symbol symbol() {
         return symbol;
+    }
+
+    public boolean wet() {
+        return symbol == Symbol.RAIN || symbol == Symbol.SNOW || symbol == Symbol.THUNDERSTORM;
     }
 
     public String word(boolean daylight) {

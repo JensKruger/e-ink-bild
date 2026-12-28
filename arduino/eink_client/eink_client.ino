@@ -32,6 +32,7 @@ String serverErrors[SERVER_COUNT];
 RTC_DATA_ATTR int lastServer = NO_SERVER;
 RTC_DATA_ATTR char shownEtag[80] = "";
 RTC_DATA_ATTR uint8_t failedCycles = 0;
+RTC_DATA_ATTR bool debugPageShown = false;
 RTC_DATA_ATTR time_t lastSuccess = 0;
 
 // millis() am Ende der letzten Abfrage, ab da zaehlt die Pause.
@@ -172,11 +173,8 @@ bool showImage() {
     return showAndPowerOff();
 }
 
-String formatNextAttempt() {
-    const uint32_t seconds = currentSchedule().intervalSeconds;
-    const time_t now = time(nullptr);
-    if (isTimeValid(now)) return formatTime(now + seconds);
-    return seconds < 120 ? "in " + String(seconds) + " Sekunden" : "in " + String(seconds / 60) + " Minuten";
+String formatInterval(uint32_t seconds) {
+    return seconds < 120 ? "alle " + String(seconds) + " Sekunden" : "alle " + String(seconds / 60) + " Minuten";
 }
 
 // Trauriges Gesicht, Radius 80.
@@ -189,8 +187,6 @@ void drawSadFace(int x, int y) {
 }
 
 bool showDebugPage() {
-    // Vor dem Einschalten des Displays bestimmen, denn ab hier laeuft die Pause bereits.
-    const String nextAttempt = formatNextAttempt();
     if (!beginDisplay()) return false;
 
     display.setTextColor(TFT_BLACK);
@@ -218,7 +214,7 @@ bool showDebugPage() {
     y += 16;
     line("Letzter Erfolg:    " + formatTime(lastSuccess));
     line("Letzter Server:    " + String(lastServer == NO_SERVER ? "noch keiner" : SERVERS[lastServer].host));
-    line("Naechster Versuch: " + nextAttempt);
+    line("Neuer Versuch:     " + formatInterval(currentSchedule().intervalSeconds));
 
     drawSadFace(690, 330);
 
@@ -237,6 +233,8 @@ void onSuccess(int server, FetchResult result, const String& newEtag) {
     lastSuccess = time(nullptr);
     if (result != FetchResult::NewImage) return;
 
+    // Schon vor dem Zeichnen zuruecksetzen: Klappt es nicht, soll der naechste Ausfall trotzdem erscheinen.
+    debugPageShown = false;
     // Erst nach erfolgreichem Zeichnen merken, sonst wuerde ein Fehlversuch nie wiederholt.
     shownEtag[0] = '\0';
     if (showImage() && newEtag.length() < sizeof(shownEtag)) {
@@ -246,12 +244,11 @@ void onSuccess(int server, FetchResult result, const String& newEtag) {
 
 void onFailure() {
     if (failedCycles < 255) failedCycles++;
-    if (failedCycles < FAILED_CYCLES_UNTIL_DEBUG_PAGE) return;
+    if (failedCycles < FAILED_CYCLES_UNTIL_DEBUG_PAGE || debugPageShown) return;
 
     // Ohne ETag liefert der naechste erreichbare Server das Bild sicher neu.
     shownEtag[0] = '\0';
-    // Bei jedem weiteren Fehlversuch neu zeichnen, damit "Naechster Versuch" stimmt.
-    showDebugPage();
+    debugPageShown = showDebugPage();
 }
 
 void runCycle() {

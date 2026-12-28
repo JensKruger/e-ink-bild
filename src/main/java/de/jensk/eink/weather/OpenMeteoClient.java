@@ -4,12 +4,14 @@ import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 /** Wetterdaten von https://open-meteo.com (CC BY 4.0). Private Nutzung ist ohne API-Key erlaubt. */
 @Component
+@Profile("!demo")
 public class OpenMeteoClient implements WeatherProvider {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(5);

@@ -30,7 +30,7 @@ class ImageRendererTest {
     void rendersSamples() throws IOException {
         ZonedDateTime afternoon = at(2026, 12, 28, 14);
         sample("regen", afternoon, weather(afternoon, WeatherCondition.RAIN, true,
-                i -> 2.5 + 1.5 * Math.sin(i / 3.0), i -> i < 2 ? 0 : i < 5 ? 0.3 : i < 8 ? 1.2 : i < 10 ? 3 : 0));
+                i -> 2.5 + 1.5 * Math.sin(i / 3.0), i -> i < 4 ? 0.3 : i < 7 ? 1.2 : i < 10 ? 3 : 6));
         ZonedDateTime summer = at(2027, 7, 10, 9);
         sample("sonne-heute", summer, weather(summer, WeatherCondition.CLEAR, true,
                 i -> 17 + 14 * Math.sin(i / 4.5), i -> 0));
@@ -42,10 +42,8 @@ class ImageRendererTest {
         sample("klare-nacht", night, weather(night, WeatherCondition.CLEAR, false, i -> 6 - 0.3 * i, i -> 0));
         sample("wolkig", summer, weather(summer, WeatherCondition.PARTLY_CLOUDY, true, i -> 20 + i / 2.0, i -> 0));
         sample("gewitter", summer, weather(summer, WeatherCondition.THUNDERSTORM, true,
-                i -> i < 5 ? 29 : 19, i -> i > 4 && i < 8 ? 6 : 0));
+                i -> i < 5 ? 29 : 19, i -> i < 3 ? 0 : i < 5 ? 0.3 : i < 8 ? 1.2 : i < 10 ? 3 : 6));
         sample("nebel", afternoon, weather(afternoon, WeatherCondition.FOG, true, i -> 4, i -> 0));
-        sample("veraltet", afternoon.plusHours(5), weather(afternoon, WeatherCondition.OVERCAST, true,
-                i -> 4 + i / 5.0, i -> 0));
         sample("ohne-wetter", afternoon, null);
     }
 

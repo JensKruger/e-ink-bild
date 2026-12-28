@@ -6,68 +6,79 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import de.jensk.eink.weather.WeatherCondition;
 import java.awt.image.BufferedImage;
 import java.time.LocalDate;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 /** Misst mit den echten Schriften, ob die längsten Texte in ihre Spalten passen. */
 class LayoutTest {
 
     private static final int GAP = 8;
-    private static final int ICON_LEFT = Canvas.RIGHT - WeatherIcons.LARGE_SIZE;
 
     private final Canvas canvas = new Canvas(new BufferedImage(800, 480, BufferedImage.TYPE_BYTE_BINARY));
 
     @Test
-    void currentWeatherFits() {
-        assertTrue(Canvas.LEFT + canvas.heroWidth("\u221218°") + GAP <= Canvas.CENTER);
+    void currentWeatherFitsBesideTheDate() {
+        double textX = Canvas.LEFT + canvas.heroWidth("\u221218°") + WeatherPanel.ICON_GAP + WeatherIcons.LARGE
+                + WeatherPanel.TEXT_GAP;
+        int widestDate = IntStream.range(0, 366)
+                .map(day -> canvas.width(Texts.date(LocalDate.of(2027, 1, 1).plusDays(day)), Canvas.LARGE))
+                .max().orElseThrow();
+        double dateX = Canvas.RIGHT - widestDate;
         for (WeatherCondition condition : WeatherCondition.values()) {
-            assertFits(condition.word(true), ICON_LEFT - Canvas.CENTER - GAP);
+            String word = condition.word(true);
+            assertTrue(textX + canvas.width(word, Canvas.LARGE) + GAP <= dateX, word);
         }
-        assertFits(Texts.highLow(-12, -18), ICON_LEFT - Canvas.CENTER - GAP);
-        assertFits("Stand 08:08", ICON_LEFT - Canvas.CENTER - GAP);
+        assertTrue(textX + canvas.width(Texts.highLow(-12, -18), Canvas.LARGE) <= Canvas.RIGHT);
     }
 
     @Test
     void allDatesFit() {
         for (int day = 0; day < 366; day++) {
             String date = Texts.date(LocalDate.of(2027, 1, 1).plusDays(day));
-            assertTrue(Canvas.LEFT + canvas.heroWidth(date) <= Canvas.RIGHT, date);
-            assertTrue(canvas.width(date, Canvas.LARGE) <= ICON_LEFT - Canvas.CENTER - GAP, date);
-            assertTrue(canvas.width(date, Canvas.BODY) <= Canvas.MIDDLE - Canvas.LEFT - GAP, date);
+            assertTrue(Canvas.LEFT + canvas.width(date, Canvas.LABEL) + GAP <= EventList.TASK_X, date);
         }
     }
 
     @Test
     void forecastFits() {
-        int available = Canvas.MIDDLE - Canvas.LEFT - ForecastStrip.VALUES_OFFSET - GAP;
-        assertTrue(canvas.width(Texts.highLow(-12, -18), Canvas.SMALL) <= available);
+        assertTrue(ForecastStrip.VALUES_X + canvas.width(Texts.highLow(-12, -18), Canvas.LABEL) <= Canvas.RIGHT);
     }
 
     @Test
     void eventsFitAndLongTextsAreShortened() {
-        assertEquals("Küche putzen", canvas.fit("Küche putzen", Canvas.BODY, EventList.TASK_WIDTH));
-        String shortened = canvas.fit("Kellerabteil entrümpeln und Sperrmüll anmelden", Canvas.BODY,
+        assertEquals("Küche putzen", canvas.fit("Küche putzen", Canvas.LABEL, EventList.TASK_WIDTH));
+        String shortened = canvas.fit("Kellerabteil entrümpeln und Sperrmüll anmelden", Canvas.LABEL,
                 EventList.TASK_WIDTH);
         assertTrue(shortened.endsWith("…"));
-        assertTrue(canvas.width(shortened, Canvas.BODY) <= EventList.TASK_WIDTH);
+        assertTrue(canvas.width(shortened, Canvas.LABEL) <= EventList.TASK_WIDTH);
     }
 
     @Test
-    void curveDoesNotOvershoot() {
-        MonotoneCurve curve = new MonotoneCurve(new double[] {0, 0, 10, 10, 3});
-        for (double x = 0; x <= 4; x += 0.01) {
-            assertTrue(curve.at(x) >= -1e-9 && curve.at(x) <= 10 + 1e-9);
+    void mapsPrecipitationToDropsAndFlakes() {
+        int[] levels = {0, 0, 1, 1, 2, 2, 3, 3, 4, 4};
+        assertLevels(WeatherCondition.RAIN, new double[] {0, 0.05, 0.1, 0.4, 0.5, 2.4, 2.5, 4.9, 5, 30}, levels);
+        assertLevels(WeatherCondition.THUNDERSTORM, new double[] {0, 0.05, 0.1, 0.4, 0.5, 2.4, 2.5, 4.9, 5, 30},
+                levels);
+        assertLevels(WeatherCondition.SNOW, new double[] {0, 0.05, 0.1, 0.4, 0.5, 0.9, 1, 1.9, 2, 10}, levels);
+    }
+
+    private static void assertLevels(WeatherCondition condition, double[] millimeters, int[] levels) {
+        for (int i = 0; i < levels.length; i++) {
+            assertEquals(levels[i], WeatherIcons.level(condition, millimeters[i]),
+                    condition + " " + millimeters[i] + " mm");
         }
-        assertEquals(10, curve.at(2), 1e-9);
-        assertEquals(3, curve.at(4), 1e-9);
+    }
+
+    @Test
+    void barsUseTheFullRangeOnlyForRealDifferences() {
+        assertEquals(20, WeatherPanel.barHeight(-10, -10, 10), 1e-9);
+        assertEquals(66, WeatherPanel.barHeight(10, -10, 10), 1e-9);
+        assertEquals(43,WeatherPanel.barHeight(4, 4, 4), 1e-9);
     }
 
     @Test
     void formatsTemperatures() {
         assertEquals("0°", Texts.degrees(-0.4));
         assertEquals("\u22123°", Texts.degrees(-3.2));
-    }
-
-    private void assertFits(String text, int available) {
-        assertTrue(canvas.width(text, Canvas.LARGE) <= available, text);
     }
 }
