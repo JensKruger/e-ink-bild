@@ -3,14 +3,16 @@ package de.jensk.eink.render;
 import de.jensk.eink.weather.WeatherCondition;
 import de.jensk.eink.weather.WeatherCondition.Symbol;
 import java.awt.Shape;
-import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 
-/** Wettersymbole als Vektorformen, konstruiert in einem Feld von 112 x 112 Einheiten. */
+/**
+ * Wettersymbole als Vektorformen, konstruiert in einem Feld von 112 x 112 Einheiten.
+ * Tropfen und Flocken hängen darunter und reichen bis 135.
+ */
 final class WeatherIcons {
 
     static final int LARGE = 88;
@@ -20,7 +22,7 @@ final class WeatherIcons {
     private static final double FIELD = 112;
     /** Ergibt je nach Größe rund 6, 3 oder 2 px. */
     private static final double STROKE = 8;
-    private static final double DROP_DISTANCE = 20;
+    private static final double DROP_DISTANCE = 22;
     private static final double[] RAIN_LIMITS = {0.1, 0.5, 2.5, 5};
     private static final double[] SNOW_LIMITS = {0.1, 0.5, 1, 2};
 
@@ -53,7 +55,7 @@ final class WeatherIcons {
             case SNOW -> snow(canvas, Math.max(1, level));
             case THUNDERSTORM -> {
                 rain(canvas, level);
-                canvas.fill(polygon(68, 14, 44, 43, 58, 43, 51, 64, 77, 34, 63, 34));
+                canvas.fill(polygon(65, 28, 38, 62, 54, 62, 46, 86, 76, 51, 60, 51));
             }
             default -> {
                 if (level > 0) {  // Menge und Wetterlage passen nicht immer zusammen, dann zählt die Menge.
@@ -75,27 +77,27 @@ final class WeatherIcons {
                 }
             }
             case FOG -> fog(canvas, detailed);
-            default -> canvas.stroke(cloud(0, 0), STROKE);
+            default -> canvas.stroke(cloud(), STROKE);
         }
     }
 
     private static void rain(Canvas canvas, int drops) {
-        canvas.stroke(cloud(0, -16), STROKE);
+        canvas.stroke(cloud(), STROKE);
         for (int i = 0; i < drops; i++) {
             double x = markX(i, drops);
-            canvas.stroke(new Line2D.Double(x + 3, 89, x - 3, 106), STROKE);
+            canvas.stroke(new Line2D.Double(x + 3, 114, x - 3, 131), STROKE);
         }
     }
 
     private static void snow(Canvas canvas, int flakes) {
-        canvas.stroke(cloud(0, -16), STROKE);
+        canvas.stroke(cloud(), STROKE);
         for (int i = 0; i < flakes; i++) {
-            canvas.fill(circle(markX(i, flakes), i % 2 == 0 ? 90 : 103, 8.5));
+            canvas.fill(circle(markX(i, flakes), i % 2 == 0 ? 115 : 126, 8.5));
         }
     }
 
     private static double markX(int index, int count) {
-        return 60 + (index - (count - 1) / 2.0) * DROP_DISTANCE;
+        return 56 + (index - (count - 1) / 2.0) * DROP_DISTANCE;
     }
 
     private static void sun(Canvas canvas) {
@@ -123,12 +125,12 @@ final class WeatherIcons {
         return moon;
     }
 
-    private static Area cloud(double dx, double dy) {
-        Area cloud = new Area(circle(38, 66, 22));
-        cloud.add(new Area(circle(62, 50, 30)));
-        cloud.add(new Area(circle(84, 68, 20)));
-        cloud.add(new Area(new Rectangle2D.Double(38, 66, 46, 22)));
-        cloud.transform(AffineTransform.getTranslateInstance(dx, dy));
+    /** So breit wie die Sonne und auf gleicher Höhe, unabhängig davon, ob etwas darunter hängt. */
+    private static Area cloud() {
+        Area cloud = new Area(circle(31, 70, 25));
+        cloud.add(new Area(circle(58, 51, 34)));
+        cloud.add(new Area(circle(84, 72, 23)));
+        cloud.add(new Area(new Rectangle2D.Double(31, 70, 53, 25)));
         return cloud;
     }
 

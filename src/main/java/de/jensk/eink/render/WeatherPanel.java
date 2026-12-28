@@ -27,8 +27,8 @@ public final class WeatherPanel {
     private static final int BAR_MAX = 66;
     private static final double MIN_SPAN = 6;
     private static final int LABEL_GAP = 9;
-    private static final int HOUR_ICON_TOP = 256;
-    private static final int TIME_BASELINE = 322;
+    private static final int HOUR_ICON_TOP = 253;
+    private static final int TIME_BASELINE = 325;
 
     private WeatherPanel() {
     }

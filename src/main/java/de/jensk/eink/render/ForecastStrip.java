@@ -12,7 +12,7 @@ public final class ForecastStrip {
     private static final int DAYS = 3;
     private static final int WEEKDAY_X = 520;
     private static final int ICON_X = 570;
-    private static final int ICON_RISE = 24;
+    private static final int ICON_RISE = 26;
     private static final int SEPARATOR_X = 484;
     /** Für den ganzen Tag gibt es keine Menge pro Stunde, daher eine feste mittlere Stufe. */
     private static final int WET_LEVEL = 2;
