@@ -5,6 +5,7 @@
 #include <Seeed_GFX.h>
 #include <WiFi.h>
 #include <driver/gpio.h>
+#include <sys/time.h>
 #include <time.h>
 
 #include "board/boards/XIAO_ePaper_Boards.h"
@@ -12,6 +13,7 @@
 #include "panel/Panel_EPaper.h"
 #include "panel/configs/Seeed_Panel_Configs.h"
 
+#include "clock_utils.h"
 #include "config.h"
 #include "secrets.h"
 
@@ -35,8 +37,9 @@ RTC_DATA_ATTR uint8_t failedCycles = 0;
 RTC_DATA_ATTR bool debugPageShown = false;
 RTC_DATA_ATTR time_t lastSuccess = 0;
 
-// millis() am Ende der letzten Abfrage, ab da zaehlt die Pause.
-uint32_t pauseStart = 0;
+// Zeitpunkt der letzten Antwort oder des letzten Fehlversuchs, ab da zaehlt die Pause.
+uint32_t pauseStartMs = 0;
+time_t pauseStartTime = 0;
 
 // ---------- Zeit ----------
 
@@ -51,6 +54,19 @@ String formatTime(time_t t) {
     char text[24];
     strftime(text, sizeof(text), "%d.%m.%Y %H:%M:%S", &local);
     return text;
+}
+
+// Stellt die Uhr nach dem Date-Header des Servers. Nach dessen Uhr ist auch das Bild gezeichnet.
+void setClock(const String& httpDate) {
+    const time_t serverTime = parseHttpDate(httpDate.c_str());
+    if (!isTimeValid(serverTime)) return;
+    const timeval now = {serverTime, 0};
+    settimeofday(&now, nullptr);
+}
+
+void startPause() {
+    pauseStartMs = millis();
+    pauseStartTime = time(nullptr);
 }
 
 // ---------- Netzwerk ----------
@@ -69,11 +85,6 @@ bool connectWifi() {
         delay(50);
     }
     Serial.printf("WLAN: verbunden, IP %s\n", WiFi.localIP().toString().c_str());
-
-    // Die Uhr laeuft im Deep Sleep weiter, daher nur beim ersten Mal auf NTP warten.
-    configTzTime(TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);
-    const uint32_t ntpStart = millis();
-    while (!isTimeValid(time(nullptr)) && millis() - ntpStart < NTP_TIMEOUT_MS) delay(50);
     return true;
 }
 
@@ -105,12 +116,16 @@ FetchResult fetchImage(int server, String& newEtag) {
     http.setTimeout(READ_TIMEOUT_MS);
     http.begin(SERVERS[server].host, SERVER_PORT, IMAGE_PATH);
 
-    const char* headers[] = {"ETag"};
-    http.collectHeaders(headers, 1);
+    const char* headers[] = {"ETag", "Date"};
+    http.collectHeaders(headers, 2);
     if (shownEtag[0] != '\0') http.addHeader("If-None-Match", shownEtag);
 
     FetchResult result = FetchResult::Failed;
     const int code = http.GET();
+    if (code == HTTP_CODE_OK || code == HTTP_CODE_NOT_MODIFIED) {
+        setClock(http.header("Date"));
+        startPause();  // Schon hier, damit Laden und Zeichnen nicht ueber die volle Stunde hinausschieben.
+    }
     if (code == HTTP_CODE_NOT_MODIFIED) {
         result = FetchResult::Unchanged;
     } else if (code == HTTP_CODE_OK) {
@@ -173,7 +188,9 @@ bool showImage() {
     return showAndPowerOff();
 }
 
-String formatInterval(uint32_t seconds) {
+String formatInterval(const ServerConfig& schedule) {
+    const uint32_t seconds = schedule.intervalSeconds;
+    if (schedule.deepSleep && seconds == 3600) return "zur vollen Stunde";
     return seconds < 120 ? "alle " + String(seconds) + " Sekunden" : "alle " + String(seconds / 60) + " Minuten";
 }
 
@@ -214,7 +231,7 @@ bool showDebugPage() {
     y += 16;
     line("Letzter Erfolg:    " + formatTime(lastSuccess));
     line("Letzter Server:    " + String(lastServer == NO_SERVER ? "noch keiner" : SERVERS[lastServer].host));
-    line("Neuer Versuch:     " + formatInterval(currentSchedule().intervalSeconds));
+    line("Neuer Versuch:     " + formatInterval(currentSchedule()));
 
     drawSadFace(690, 330);
 
@@ -257,7 +274,6 @@ void runCycle() {
             String newEtag;
             const FetchResult result = fetchImage(server, newEtag);
             if (result != FetchResult::Failed) {
-                pauseStart = millis();
                 onSuccess(server, result, newEtag);
                 return;
             }
@@ -265,7 +281,7 @@ void runCycle() {
     } else {
         for (String& error : serverErrors) error = "nicht versucht (kein WLAN)";
     }
-    pauseStart = millis();
+    startPause();
     onFailure();
 }
 
@@ -285,12 +301,20 @@ void releasePanelPower() {
     gpio_hold_dis((gpio_num_t)PANEL_ENABLE_PIN);
 }
 
-// Die Pause zaehlt ab dem Ende der Abfrage, die Zeit fuers Zeichnen ist also schon enthalten.
+uint32_t pauseSeconds(const ServerConfig& schedule) {
+    if (!schedule.deepSleep) return schedule.intervalSeconds;
+    if (failedCycles == 1) return RETRY_SECONDS;
+    if (!isTimeValid(pauseStartTime)) return schedule.intervalSeconds;
+    // Ist der Client zu frueh aufgewacht, ergibt das nur eine kurze Pause bis nach der vollen Stunde.
+    return secondsUntilNext(pauseStartTime, schedule.intervalSeconds, WAKE_DELAY_SECONDS);
+}
+
+// Die Pause zaehlt ab der Antwort des Servers, die Zeit fuers Zeichnen ist also schon enthalten.
 void waitForNextCycle() {
     const ServerConfig& schedule = currentSchedule();
-    const uint32_t intervalMs = schedule.intervalSeconds * 1000UL;
-    const uint32_t elapsedMs = millis() - pauseStart;
-    const uint32_t remainingMs = elapsedMs < intervalMs ? intervalMs - elapsedMs : 0;
+    const uint32_t pauseMs = pauseSeconds(schedule) * 1000UL;
+    const uint32_t elapsedMs = millis() - pauseStartMs;
+    const uint32_t remainingMs = elapsedMs < pauseMs ? pauseMs - elapsedMs : 0;
     Serial.printf("Pause: noch %u s%s\n", (unsigned)(remainingMs / 1000),
                   schedule.deepSleep ? " (Deep Sleep)" : "");
     if (!schedule.deepSleep) {

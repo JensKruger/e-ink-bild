@@ -5,9 +5,11 @@ Ein Java-Server zeichnet ein Bild, ein XIAO ePaper EE04 mit 7,5"-Display (800x48
 | Server | Zweck | Abfrage |
 |---|---|---|
 | `192.168.178.24` | Debugbetrieb am PC, Display am Strom | alle 10 s |
-| `192.168.178.43` | Docker, Display mit Akku an der Wand | alle 30 min, dazwischen Deep Sleep |
+| `192.168.178.43` | Docker, Display mit Akku an der Wand | zur vollen Stunde, dazwischen Deep Sleep |
 
 Der Client fragt in jedem Zyklus zuerst .24, dann .43, jeweils höchstens einmal. Wer zuletzt geantwortet hat, bestimmt das Intervall. Nach einem Neustart sucht er alle 10 s, bis ein Server antwortet. Antwortet zwei Zyklen lang niemand, zeigt er eine Debugseite. Sie wird pro Ausfall nur einmal gezeichnet.
+
+An der Wand wacht er 30 s nach jeder vollen Stunde auf, damit die erste Wetterspalte immer die aktuelle Stunde ist. Nach einem ersten Fehlversuch versucht er es schon nach 5 min noch einmal. Seine Uhr stellt er bei jeder Antwort nach der Uhrzeit des Servers (`Date`-Header).
 
 ## Server
 
